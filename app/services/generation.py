@@ -1,0 +1,98 @@
+import json
+import random
+from app.aws import make_session
+from app.config import settings
+
+_PROMPT_TEMPLATE = """\
+Create one single square image containing four equal-sized square illustrations (each 256x256 pixels) arranged in a 2x2 grid. This image will be used in a mobile application that teaches Quran vocabulary to children, adult learners, and new converts.
+GENERAL DESIGN GUIDELINES (FOR ALL FOUR IMAGES):
+Each of the four square illustrations must:
+Use a friendly, colorful, and simple illustration style
+Be created in bright, cheerful colors.
+Have a consistent background color of #DEE3E1.
+Contain no outlines or strokes on any shapes — use flat colors only
+Use minimal shapes and details for clarity
+Be instantly recognizable and engaging
+Be culturally respectful and appropriate for children and adults alike
+Avoid gradients or complex shading (use flat or very minimal shading only)
+Contain no text or symbols — only visual illustrations
+Be optimized for mobile viewing, especially at small sizes
+Should look playful, cheerful, and visually attractive
+
+PURPOSE:
+These four square images will be shown as multiple-choice options in a vocabulary game. The user will choose the image that matches the given Arabic word.
+CURRENT WORD TO ILLUSTRATE:
+{correct_arabic_word}
+CONTENT OF THE FOUR ILLUSTRATIONS (LEFT TO RIGHT, TOP TO BOTTOM):
+Correct Answer (Image 1, top left)
+Arabic word: {word_1}
+Clearly depict: {desc_1}
+
+Incorrect Answer (Image 2, top right)
+Arabic word: {word_2}
+Clearly depict: {desc_2}
+
+Incorrect Answer (Image 3, bottom left)
+Arabic word: {word_3}
+Clearly depict: {desc_3}
+
+Incorrect Answer (Image 4, bottom right)
+Arabic word: {word_4}
+Clearly depict: {desc_4}
+
+Please design this as a single image, not as four separate files. All illustrations must be square, 256x256 pixels, evenly spaced within the full image. Do not use strokes, only flat colors. Keep illustrations with no background other than the unified background color of #DEE3E1.\
+"""
+
+
+def build_prompt(entries: list[dict]) -> str:
+    """entries: list of 4 dicts with keys arabic_word and description."""
+    return _PROMPT_TEMPLATE.format(
+        correct_arabic_word=entries[0]["arabic_word"],
+        word_1=entries[0]["arabic_word"],
+        desc_1=entries[0]["description"],
+        word_2=entries[1]["arabic_word"],
+        desc_2=entries[1]["description"],
+        word_3=entries[2]["arabic_word"],
+        desc_3=entries[2]["description"],
+        word_4=entries[3]["arabic_word"],
+        desc_4=entries[3]["description"],
+    )
+
+
+def generate_image(entries: list[dict]) -> tuple[str, str]:
+    """Call Nova Canvas and return (base64_image_string, full_prompt).
+
+    entries: list of 4 dicts with keys arabic_word and description.
+    """
+    full_prompt = build_prompt(entries)
+
+    session = make_session()
+    client = session.client("bedrock-runtime", region_name=settings.AWS_REGION)
+
+    body = {
+        "taskType": "TEXT_IMAGE",
+        "textToImageParams": {
+            "text": full_prompt,
+        },
+        "imageGenerationConfig": {
+            "numberOfImages": 1,
+            "height": 512,
+            "width": 512,
+            "cfgScale": 8.0,
+            "seed": random.randint(0, 2147483646),
+        },
+    }
+
+    response = client.invoke_model(
+        modelId=settings.NOVA_CANVAS_MODEL_ID,
+        body=json.dumps(body),
+        contentType="application/json",
+        accept="application/json",
+    )
+
+    result = json.loads(response["body"].read())
+
+    if result.get("error"):
+        raise RuntimeError(f"Nova Canvas error: {result['error']}")
+
+    return result["images"][0], full_prompt

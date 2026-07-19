@@ -1,0 +1,65 @@
+name: quran-images
+
+services:
+
+  # ── Dev: hot-reload backend + Vite dev server ─────────────────────────────
+  backend:
+    profiles: [dev]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    volumes:
+      - ./app:/app/app
+      - ./alembic:/app/alembic
+      - dev_db:/app/data
+    ports:
+      - "8000:8000"
+    env_file: .env
+    environment:
+      DATABASE_URL: sqlite:////app/data/quran_images.db
+      AWS_PROFILE: ""
+
+  frontend:
+    profiles: [dev]
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/index.html:/app/index.html
+    ports:
+      - "5174:5173"
+    environment:
+      VITE_API_TARGET: http://backend:8000
+    depends_on:
+      - backend
+
+  # ── Prod: single image (backend serves built React), nginx reverse proxy ──
+  app:
+    profiles: [prod]
+    build:
+      context: .
+      dockerfile: Dockerfile.prod
+    volumes:
+      - prod_db:/app/data
+    ports:
+      - "8000:8000"
+    env_file: .env
+    environment:
+      DATABASE_URL: sqlite:////app/data/quran_images.db
+    restart: unless-stopped
+
+  nginx:
+    profiles: [prod]
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  dev_db:
+  prod_db:
