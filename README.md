@@ -1,17 +1,44 @@
 # Quran Words Picture Dictionary
 
-An image generation and human-validation pipeline that produces illustrated vocabulary images for a Quranic word-learning mobile app. For each Arabic word, it generates a 2×2 grid of 256×256 illustrations (one correct answer + three distractors) using Amazon Nova Canvas, then lets a human validator approve or reject each image before the approved set is cut into four individual files and uploaded to S3.
+An AI-assisted image generation and human-validation pipeline for producing illustrated vocabulary images for a Quranic word-learning mobile app. For each Arabic word in the vocabulary list, it generates a single 512×512 illustration using Amazon Nova Canvas, with an LLM-assisted description step powered by Amazon Nova Pro.
 
-S3 is the sole source of truth — there is no database. Every image set is tracked entirely through manifest files stored alongside the images in the bucket.
+S3 is the sole source of truth — there is no database. Every word is tracked through a `manifest.json` stored alongside its image in the bucket, keyed by word ID.
 
 ---
 
 ## How it works
 
-1. **Generate** — Enter an Arabic word and describe the four illustration panels. The backend calls Amazon Nova Canvas via AWS Bedrock, gets a 512×512 PNG (2×2 grid), and immediately uploads it to S3 as `preview.png` alongside a `manifest.json` with status `draft`.
-2. **Review** — The human validator opens the Review Images page, inspects the combined preview image, and approves or rejects it with optional notes.
-3. **Approve → S3** — On approval the backend fetches `preview.png` from S3, cuts it into four 256×256 files, uploads them, and updates `manifest.json` to status `approved`.
-4. **Reject** — The manifest status is updated to `rejected`; no files are deleted.
+1. **Select a word** — Choose any unprocessed word from the Quran vocabulary list (18,276 words sourced from `app/data/unique_words.json`). Words with an existing manifest are excluded from the unprocessed list.
+
+2. **Generate a description** — Click "Generate with AI" to call Amazon Nova Pro (via the `converse` API). The LLM returns a single-sentence visual scene description appropriate for an educational illustration. The description is saved to the word's manifest.
+
+3. **Edit description (optional)** — Review and edit the AI-generated description in the text area, then click "Save Description".
+
+4. **Generate illustration** — Click "Generate Illustration" to call Amazon Nova Canvas. The backend builds a styled prompt (flat vector, #DEE3E1 background, no text) around the description and generates a 512×512 PNG. The image is uploaded to S3 and the manifest is set to status `draft`.
+
+5. **Review** — The image is displayed in the UI. You can:
+   - **Approve** — Sets manifest status to `approved`.
+   - **Reject** — Sets status to `rejected` with optional notes.
+   - **Regenerate** — Generates a new image from the same description (overwrites the previous image in S3), returning to `draft` status.
+
+---
+
+## Status flow
+
+```
+(no manifest)
+     │
+     ▼
+ pending_image  ← description saved (via AI or manual)
+     │
+     ▼
+   draft        ← image generated
+     │
+   ┌─┴──────────┐
+   ▼            ▼
+approved     rejected  → edit description → pending_image
+                       → regenerate       → draft
+```
 
 ---
 
@@ -19,71 +46,86 @@ S3 is the sole source of truth — there is no database. Every image set is trac
 
 ```
 .
-├── app/                        # FastAPI backend
-│   ├── main.py                 # App entry point, router registration
-│   ├── config.py               # Settings via pydantic-settings / .env
-│   ├── auth.py                 # X-API-Key header dependency
-│   ├── aws.py                  # boto3 session factory
+├── app/                          # FastAPI backend
+│   ├── main.py                   # App entry point, router registration
+│   ├── config.py                 # Settings via pydantic-settings / .env
+│   ├── auth.py                   # X-API-Key header dependency
+│   ├── aws.py                    # boto3 session factory
+│   ├── data/
+│   │   └── unique_words.json     # 18,276 unique Quranic words (id, text, en, count)
 │   ├── schemas/
-│   │   └── image.py            # Pydantic request/response schemas
+│   │   ├── image.py              # Legacy Pydantic schemas (4-word grid flow)
+│   │   └── word.py               # Word workflow schemas
 │   ├── services/
-│   │   ├── generation.py       # Prompt builder + Nova Canvas API call
-│   │   └── s3_upload.py        # Draft upload, approve/cut, list, status update
+│   │   ├── llm_description.py    # Nova Pro converse call → illustration description
+│   │   ├── generation.py         # Single-image prompt builder + Nova Canvas API call
+│   │   └── s3_upload.py          # Word manifest CRUD + image upload/retrieval
 │   └── api/v1/
-│       ├── auth.py             # POST /auth/login
-│       └── images.py           # Generate, list, preview, approve, reject
-├── frontend/                   # React + TypeScript + Tailwind admin UI
+│       ├── auth.py               # POST /auth/login
+│       ├── words.py              # Full word workflow endpoints
+│       └── images.py             # Legacy 4-grid endpoints (kept for backward compat)
+├── frontend/                     # React + TypeScript + Tailwind admin UI
 │   └── src/pages/
-│       ├── GeneratePage.tsx    # Word input form
-│       ├── ImagesPage.tsx      # Review / approve / reject
-│       └── DashboardPage.tsx   # Status counters
-├── docker-compose.yml          # Dev and prod profiles
-├── Dockerfile                  # Dev backend image
-├── Dockerfile.prod             # Multi-stage prod image (React built in)
-├── nginx.conf                  # Reverse proxy for prod
-└── pyproject.toml              # Python dependencies
+│       ├── WordSelectorPage.tsx  # Browse/filter word list, start workflow
+│       ├── WordWorkflowPage.tsx  # Per-word: generate description → image → review
+│       └── DashboardPage.tsx     # Pipeline stats + progress bar
+├── experiment/
+│   ├── nova-request.json         # Example Nova Pro converse request
+│   ├── sd-request.json           # Example Nova Canvas image request
+│   └── titan-response.json       # Example image response (base64 PNG)
+├── docker-compose.yml            # Dev and prod profiles
+├── Dockerfile                    # Dev backend image
+├── Dockerfile.prod               # Multi-stage prod image (React built in)
+├── nginx.conf                    # Reverse proxy for prod
+└── pyproject.toml                # Python dependencies
 ```
 
 ---
 
 ## S3 layout
 
-Every image set lives under a UUID folder:
+Each word's assets live under a numeric folder matching the word's ID in `unique_words.json`:
 
 ```
-words/{uuid}/manifest.json      ← always present; holds all metadata and status
-words/{uuid}/preview.png        ← combined 512×512 grid; present from draft onwards
-words/{uuid}/{word}_1.png       ← top-left  (correct answer) — added on approval
-words/{uuid}/{word}_2.png       ← top-right  (distractor)    — added on approval
-words/{uuid}/{word}_3.png       ← bottom-left (distractor)   — added on approval
-words/{uuid}/{word}_4.png       ← bottom-right (distractor)  — added on approval
+words/{word_id}/manifest.json    ← always present; holds all metadata and status
+words/{word_id}/image.png        ← generated illustration (present from draft onwards)
 ```
 
 `manifest.json` format:
 
 ```json
 {
-  "id": "3f2a1b4c-...",
-  "arabic_word": "الأرض",
-  "entries": [
-    { "arabic_word": "الأرض", "description": "A round planet with continents" },
-    { "arabic_word": "السماء", "description": "A clear blue sky" },
-    { "arabic_word": "الماء",  "description": "A glass of water" },
-    { "arabic_word": "النار",  "description": "A small campfire" }
-  ],
-  "full_prompt": "...",
+  "word_id": 42,
+  "arabic_text": "الكافرين",
+  "english_meaning": "disbelievers",
+  "illustration_description": "A group of people turning their backs on a radiant light emanating from a holy book.",
+  "full_prompt": "Flat vector educational illustration...\n\nScene:\nA group of people...",
   "status": "approved",
   "review_notes": null,
-  "s3_keys": [
-    "words/3f2a1b4c-.../الأرض_1.png",
-    "words/3f2a1b4c-.../السماء_2.png",
-    "words/3f2a1b4c-.../الماء_3.png",
-    "words/3f2a1b4c-.../النار_4.png"
-  ],
+  "image_s3_key": "words/42/image.png",
   "created_at": "2024-06-01T12:00:00+00:00",
   "updated_at": "2024-06-01T12:05:00+00:00"
 }
 ```
+
+Status values: `pending_image` | `draft` | `approved` | `rejected`
+
+---
+
+## API endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/words/stats` | Pipeline stats (counts per status) |
+| GET | `/api/v1/words/` | Paginated word list with manifest status |
+| GET | `/api/v1/words/{word_id}` | Word details + manifest |
+| POST | `/api/v1/words/{word_id}/generate-description` | Call Nova Pro → save description |
+| PUT | `/api/v1/words/{word_id}/description` | Update description manually |
+| POST | `/api/v1/words/{word_id}/generate-image` | Generate image via Nova Canvas |
+| GET | `/api/v1/words/{word_id}/image` | Fetch generated PNG |
+| POST | `/api/v1/words/{word_id}/approve` | Approve image |
+| POST | `/api/v1/words/{word_id}/reject` | Reject image with optional notes |
+| POST | `/api/v1/words/{word_id}/regenerate` | Regenerate image (keeps description) |
 
 ---
 
@@ -95,16 +137,17 @@ words/{uuid}/{word}_4.png       ← bottom-right (distractor)  — added on appr
 cp .env.example .env
 ```
 
-Edit `.env` and fill in your values:
+Edit `.env`:
 
 ```env
-# AWS credentials (Nova Canvas + S3)
+# AWS credentials
 AWS_REGION=us-east-1
 AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
 
-# Nova Canvas model
+# Models
 NOVA_CANVAS_MODEL_ID=amazon.nova-canvas-v1:0
+NOVA_PRO_MODEL_ID=amazon.nova-pro-v1:0
 
 # S3 bucket
 S3_BUCKET=your-bucket-name
@@ -114,7 +157,7 @@ S3_PREFIX=words
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD=yourpassword
 
-# Optional: set a non-empty value to enable API key auth
+# Optional: non-empty value enables API key auth
 API_KEY=
 ```
 
@@ -123,8 +166,9 @@ API_KEY=
 The AWS credentials need:
 
 - `bedrock:InvokeModel` on `arn:aws:bedrock:*::foundation-model/amazon.nova-canvas-v1:0`
+- `bedrock:Converse` on `arn:aws:bedrock:*::foundation-model/amazon.nova-pro-v1:0`
 - `s3:PutObject`, `s3:GetObject` on your S3 bucket
-- `s3:ListBucket` on your S3 bucket (used to scan for manifests when listing images)
+- `s3:ListBucket` on your S3 bucket
 
 ### 3. Run in development
 
@@ -172,10 +216,10 @@ The Vite dev server proxies `/api` to `http://localhost:8000`.
 
 | Layer | Technology |
 |---|---|
-| Image generation | Amazon Nova Canvas via AWS Bedrock (`bedrock-runtime`) |
-| Image processing | Pillow (cut 512×512 → 4×256×256) |
-| Backend | FastAPI |
+| Description generation | Amazon Nova Pro via AWS Bedrock (`bedrock-runtime converse`) |
+| Image generation | Amazon Nova Canvas via AWS Bedrock (`bedrock-runtime invoke_model`) |
+| Backend | FastAPI (async) |
 | Frontend | React 18, TypeScript, Tailwind CSS, Vite |
 | Package manager | pnpm |
 | Container | Docker Compose (dev + prod profiles) |
-| Storage | AWS S3 (source of truth — no database) |
+| Storage | AWS S3 (sole source of truth — no database) |

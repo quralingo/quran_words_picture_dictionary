@@ -20,6 +20,9 @@ build/
 *.swp
 *.swo
 
+# OTHER
+tmp/
+
 # Claude Code
 .claude/
 

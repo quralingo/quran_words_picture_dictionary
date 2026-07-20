@@ -8,6 +8,7 @@ class Settings(BaseSettings):
 
     AWS_REGION: str = "us-east-1"
     NOVA_CANVAS_MODEL_ID: str = "amazon.nova-canvas-v1:0"
+    NOVA_PRO_MODEL_ID: str = "amazon.nova-pro-v1:0"
     AWS_PROFILE: str | None = None
     AWS_ACCESS_KEY_ID: str | None = None
     AWS_SECRET_ACCESS_KEY: str | None = None

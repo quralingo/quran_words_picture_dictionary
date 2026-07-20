@@ -135,6 +135,158 @@ def update_status(record_id: str, status: str, review_notes: str | None = None) 
     return manifest
 
 
+# ── Word-based (single-word) manifest helpers ─────────────────────────────────
+
+
+def _word_manifest_key(word_id: int) -> str:
+    return f"{_prefix()}/{word_id}/manifest.json"
+
+
+def _word_image_key(word_id: int) -> str:
+    return f"{_prefix()}/{word_id}/image.png"
+
+
+def _read_word_manifest(s3_client, word_id: int) -> dict:
+    obj = s3_client.get_object(Bucket=settings.S3_BUCKET, Key=_word_manifest_key(word_id))
+    return json.loads(obj["Body"].read())
+
+
+def _write_word_manifest(s3_client, manifest: dict) -> None:
+    s3_client.put_object(
+        Bucket=settings.S3_BUCKET,
+        Key=_word_manifest_key(manifest["word_id"]),
+        Body=json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"),
+        ContentType="application/json; charset=utf-8",
+    )
+
+
+def get_word_manifest(word_id: int) -> dict | None:
+    s3 = _s3()
+    try:
+        return _read_word_manifest(s3, word_id)
+    except ClientError as e:
+        if e.response["Error"]["Code"] in ("404", "NoSuchKey"):
+            return None
+        raise
+
+
+def save_word_description(
+    word_id: int, arabic_text: str, english_meaning: str, description: str
+) -> dict:
+    """Create or update a word manifest with an illustration description."""
+    s3 = _s3()
+    existing = get_word_manifest(word_id)
+    now = datetime.now(timezone.utc).isoformat()
+
+    if existing:
+        existing["illustration_description"] = description
+        # Reset image-related status so the user must generate a new image
+        if existing["status"] in ("draft", "rejected"):
+            existing["status"] = "pending_image"
+        existing["updated_at"] = now
+        _write_word_manifest(s3, existing)
+        return existing
+
+    manifest = {
+        "word_id": word_id,
+        "arabic_text": arabic_text,
+        "english_meaning": english_meaning,
+        "illustration_description": description,
+        "full_prompt": None,
+        "status": "pending_image",
+        "review_notes": None,
+        "image_s3_key": None,
+        "created_at": now,
+        "updated_at": now,
+    }
+    _write_word_manifest(s3, manifest)
+    return manifest
+
+
+def upload_word_image_draft(word_id: int, image_b64: str, full_prompt: str) -> dict:
+    """Upload generated image to S3 and set manifest status to draft."""
+    s3 = _s3()
+    manifest = _read_word_manifest(s3, word_id)
+
+    image_key = _word_image_key(word_id)
+    s3.put_object(
+        Bucket=settings.S3_BUCKET,
+        Key=image_key,
+        Body=base64.b64decode(image_b64),
+        ContentType="image/png",
+    )
+
+    now = datetime.now(timezone.utc).isoformat()
+    manifest["full_prompt"] = full_prompt
+    manifest["status"] = "draft"
+    manifest["image_s3_key"] = image_key
+    manifest["updated_at"] = now
+    _write_word_manifest(s3, manifest)
+    return manifest
+
+
+def get_word_image_bytes(word_id: int) -> bytes | None:
+    s3 = _s3()
+    try:
+        obj = s3.get_object(Bucket=settings.S3_BUCKET, Key=_word_image_key(word_id))
+        return obj["Body"].read()
+    except ClientError as e:
+        if e.response["Error"]["Code"] in ("404", "NoSuchKey"):
+            return None
+        raise
+
+
+def approve_word_image(word_id: int, review_notes: str | None = None) -> dict:
+    s3 = _s3()
+    manifest = _read_word_manifest(s3, word_id)
+    now = datetime.now(timezone.utc).isoformat()
+    manifest["status"] = "approved"
+    manifest["updated_at"] = now
+    if review_notes is not None:
+        manifest["review_notes"] = review_notes
+    _write_word_manifest(s3, manifest)
+    return manifest
+
+
+def reject_word_image(word_id: int, review_notes: str | None = None) -> dict:
+    s3 = _s3()
+    manifest = _read_word_manifest(s3, word_id)
+    now = datetime.now(timezone.utc).isoformat()
+    manifest["status"] = "rejected"
+    manifest["updated_at"] = now
+    if review_notes is not None:
+        manifest["review_notes"] = review_notes
+    _write_word_manifest(s3, manifest)
+    return manifest
+
+
+def list_word_manifests(status: str | None = None) -> list[dict]:
+    """Scan S3 for all integer-keyed word manifests, optionally filtered by status."""
+    s3 = _s3()
+    prefix = _prefix() + "/"
+    manifests = []
+
+    paginator = s3.get_paginator("list_objects_v2")
+    for page in paginator.paginate(Bucket=settings.S3_BUCKET, Prefix=prefix, Delimiter="/"):
+        for cp in page.get("CommonPrefixes", []):
+            folder = cp["Prefix"][len(prefix):].rstrip("/")
+            if not folder.isdigit():
+                continue  # skip legacy UUID-based folders
+            manifest_key = cp["Prefix"] + "manifest.json"
+            try:
+                obj = s3.get_object(Bucket=settings.S3_BUCKET, Key=manifest_key)
+                manifest = json.loads(obj["Body"].read())
+                if status is None or manifest.get("status") == status:
+                    manifests.append(manifest)
+            except ClientError:
+                pass
+
+    return manifests
+
+
+# ── Legacy UUID-based manifest helpers ────────────────────────────────────────
+
+
 def list_manifests(status: str | None = None) -> list[dict]:
     """Scan S3 for all manifest.json files, optionally filter by status, sort by created_at desc."""
     s3 = _s3()

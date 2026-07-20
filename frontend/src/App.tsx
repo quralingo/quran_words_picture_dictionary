@@ -6,6 +6,8 @@ import DashboardPage from './pages/DashboardPage'
 import GeneratePage from './pages/GeneratePage'
 import ImagesPage from './pages/ImagesPage'
 import BackupPage from './pages/BackupPage'
+import WordSelectorPage from './pages/WordSelectorPage'
+import WordWorkflowPage from './pages/WordWorkflowPage'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { token } = useAuth()
@@ -26,6 +28,9 @@ function AppRoutes() {
         }
       >
         <Route index element={<DashboardPage />} />
+        <Route path="words" element={<WordSelectorPage />} />
+        <Route path="words/:wordId" element={<WordWorkflowPage />} />
+        {/* Legacy routes kept for backward compatibility */}
         <Route path="generate" element={<GeneratePage />} />
         <Route path="images" element={<ImagesPage />} />
         <Route path="backup" element={<BackupPage />} />

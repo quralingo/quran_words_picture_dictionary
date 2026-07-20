@@ -3,6 +3,59 @@ import random
 from app.aws import make_session
 from app.config import settings
 
+_SINGLE_PROMPT_PREFIX = (
+    "Flat vector educational illustration. Rounded simple geometric shapes. "
+    "Friendly children's educational artwork. Bright cheerful colors. "
+    "Background color #DEE3E1. No outlines. No gradients. No text. Centered composition."
+    "\n\nScene:\n"
+)
+
+_SINGLE_NEGATIVE_PROMPT = (
+    "photorealistic, realistic, 3d render, watermark, logo, text, signature, "
+    "dark, horror, violence, multiple scenes"
+)
+
+
+def build_single_image_prompt(description: str) -> str:
+    return _SINGLE_PROMPT_PREFIX + description
+
+
+def generate_single_image(description: str) -> tuple[str, str]:
+    """Call Nova Canvas for a single 512×512 illustration. Returns (base64_image, full_prompt)."""
+    full_prompt = build_single_image_prompt(description)
+
+    session = make_session()
+    client = session.client("bedrock-runtime", region_name=settings.AWS_REGION)
+
+    body = {
+        "taskType": "TEXT_IMAGE",
+        "textToImageParams": {
+            "text": full_prompt,
+            "negativeText": _SINGLE_NEGATIVE_PROMPT,
+        },
+        "imageGenerationConfig": {
+            "numberOfImages": 1,
+            "height": 512,
+            "width": 512,
+            "cfgScale": 8.0,
+            "seed": random.randint(0, 2147483646),
+        },
+    }
+
+    response = client.invoke_model(
+        modelId=settings.NOVA_CANVAS_MODEL_ID,
+        body=json.dumps(body),
+        contentType="application/json",
+        accept="application/json",
+    )
+
+    result = json.loads(response["body"].read())
+
+    if result.get("error"):
+        raise RuntimeError(f"Nova Canvas error: {result['error']}")
+
+    return result["images"][0], full_prompt
+
 _PROMPT_TEMPLATE = """\
 Create one single square image containing four equal-sized square illustrations (each 256x256 pixels) arranged in a 2x2 grid. This image will be used in a mobile application that teaches Quran vocabulary to children, adult learners, and new converts.
 GENERAL DESIGN GUIDELINES (FOR ALL FOUR IMAGES):

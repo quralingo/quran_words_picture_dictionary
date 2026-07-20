@@ -3,8 +3,7 @@ import { useAuth } from '../contexts/AuthContext'
 
 const navItems = [
   { to: '/', label: 'Dashboard', end: true },
-  { to: '/generate', label: 'Generate', end: false },
-  { to: '/images', label: 'Review Images', end: false },
+  { to: '/words', label: 'Words', end: false },
   { to: '/backup', label: 'Backup', end: false },
 ]
 
