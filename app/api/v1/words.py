@@ -35,12 +35,17 @@ def _to_manifest_schema(m: dict) -> WordManifest:
     return WordManifest(**m)
 
 
+def _safe_list_manifests() -> list[dict]:
+    """Return S3 manifests, or [] if the bucket doesn't exist / S3 is unreachable."""
+    try:
+        return s3_upload.list_word_manifests()
+    except Exception:
+        return []
+
+
 @router.get("/stats", response_model=WordStats)
 async def word_stats():
-    try:
-        manifests = await asyncio.to_thread(s3_upload.list_word_manifests)
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"S3 list failed: {e}")
+    manifests = await asyncio.to_thread(_safe_list_manifests)
 
     counts: dict[str, int] = {}
     for m in manifests:
@@ -66,10 +71,7 @@ async def list_words(
     search: str = Query(default=""),
     status: Optional[str] = Query(default=None),
 ):
-    try:
-        manifests = await asyncio.to_thread(s3_upload.list_word_manifests)
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"S3 list failed: {e}")
+    manifests = await asyncio.to_thread(_safe_list_manifests)
 
     manifest_by_id: dict[int, dict] = {m["word_id"]: m for m in manifests}
 

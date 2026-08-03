@@ -35,7 +35,6 @@ def generate_description(english_meaning: str) -> str:
         ],
         inferenceConfig={
             "temperature": 0.2,
-            "topP": 0.9,
             "maxTokens": 100,
         },
     )

@@ -54,25 +54,22 @@ approved     rejected  → edit description → pending_image
 │   ├── data/
 │   │   └── unique_words.json     # 18,276 unique Quranic words (id, text, en, count)
 │   ├── schemas/
-│   │   ├── image.py              # Legacy Pydantic schemas (4-word grid flow)
+│   │   ├── image.py              # Pydantic schemas for legacy image endpoints
 │   │   └── word.py               # Word workflow schemas
 │   ├── services/
 │   │   ├── llm_description.py    # Nova Pro converse call → illustration description
-│   │   ├── generation.py         # Single-image prompt builder + Nova Canvas API call
+│   │   ├── generation.py         # Prompt builder + Stability/Nova Canvas API call
 │   │   └── s3_upload.py          # Word manifest CRUD + image upload/retrieval
 │   └── api/v1/
 │       ├── auth.py               # POST /auth/login
 │       ├── words.py              # Full word workflow endpoints
-│       └── images.py             # Legacy 4-grid endpoints (kept for backward compat)
+│       ├── images.py             # Legacy image endpoints
+│       └── backup.py             # Backup/export utilities
 ├── frontend/                     # React + TypeScript + Tailwind admin UI
 │   └── src/pages/
 │       ├── WordSelectorPage.tsx  # Browse/filter word list, start workflow
 │       ├── WordWorkflowPage.tsx  # Per-word: generate description → image → review
 │       └── DashboardPage.tsx     # Pipeline stats + progress bar
-├── experiment/
-│   ├── nova-request.json         # Example Nova Pro converse request
-│   ├── sd-request.json           # Example Nova Canvas image request
-│   └── titan-response.json       # Example image response (base64 PNG)
 ├── docker-compose.yml            # Dev and prod profiles
 ├── Dockerfile                    # Dev backend image
 ├── Dockerfile.prod               # Multi-stage prod image (React built in)
@@ -141,12 +138,12 @@ Edit `.env`:
 
 ```env
 # AWS credentials
-AWS_REGION=us-east-1
+AWS_REGION=us-west-2
 AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
 
 # Models
-NOVA_CANVAS_MODEL_ID=amazon.nova-canvas-v1:0
+NOVA_CANVAS_MODEL_ID=stability.stable-image-ultra-v1:1
 NOVA_PRO_MODEL_ID=amazon.nova-pro-v1:0
 
 # S3 bucket

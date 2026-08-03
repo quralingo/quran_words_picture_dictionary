@@ -165,7 +165,7 @@ def get_word_manifest(word_id: int) -> dict | None:
     try:
         return _read_word_manifest(s3, word_id)
     except ClientError as e:
-        if e.response["Error"]["Code"] in ("404", "NoSuchKey"):
+        if e.response["Error"]["Code"] in ("404", "NoSuchKey", "NoSuchBucket"):
             return None
         raise
 

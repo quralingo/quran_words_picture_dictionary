@@ -3,8 +3,6 @@ WORKDIR /app
 COPY pyproject.toml ./
 COPY app/ ./app/
 RUN pip install --no-cache-dir -e .
-COPY alembic/ ./alembic/
-COPY alembic.ini ./
 COPY entrypoint.sh ./
 RUN chmod +x entrypoint.sh
 EXPOSE 8000

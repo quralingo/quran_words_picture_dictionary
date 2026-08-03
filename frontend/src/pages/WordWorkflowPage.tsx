@@ -61,20 +61,47 @@ export default function WordWorkflowPage() {
   const [rejectNotes, setRejectNotes] = useState('')
   const [showRejectForm, setShowRejectForm] = useState(false)
 
-  const loadWord = async () => {
-    try {
-      const res = await api.get(`/words/${wordId}`)
-      setWord(res.data)
-      setDescription(res.data.manifest?.illustration_description ?? '')
-    } catch {
-      setError('Failed to load word data')
-    } finally {
-      setPageLoading(false)
-    }
-  }
-
   useEffect(() => {
-    loadWord()
+    let cancelled = false
+
+    const init = async () => {
+      setPageLoading(true)
+      setError('')
+
+      let wordData: WordDetail | null = null
+      try {
+        const res = await api.get(`/words/${wordId}`)
+        wordData = res.data
+        if (cancelled) return
+        setWord(wordData)
+        setDescription(wordData?.manifest?.illustration_description ?? '')
+      } catch {
+        if (!cancelled) setError('Failed to load word')
+        return
+      } finally {
+        if (!cancelled) setPageLoading(false)
+      }
+
+      // Auto-start description generation for words with no manifest yet
+      if (wordData && !wordData.manifest) {
+        if (!cancelled) setDescLoading(true)
+        try {
+          const res = await api.post(`/words/${wordId}/generate-description`)
+          const manifest: WordManifest = res.data
+          if (cancelled) return
+          setWord(prev => (prev ? { ...prev, manifest } : null))
+          setDescription(manifest.illustration_description ?? '')
+        } catch (e: unknown) {
+          const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
+          if (!cancelled) setError(msg ?? 'Failed to generate description')
+        } finally {
+          if (!cancelled) setDescLoading(false)
+        }
+      }
+    }
+
+    init()
+    return () => { cancelled = true }
   }, [wordId])
 
   const handleGenerateDescription = async () => {
@@ -171,7 +198,17 @@ export default function WordWorkflowPage() {
   }
 
   if (!word) {
-    return <div className="p-8 text-red-500 text-sm">Word not found.</div>
+    return (
+      <div className="p-8">
+        {error ? (
+          <div className="bg-red-50 border border-red-200 rounded-lg p-3">
+            <p className="text-red-700 text-sm">{error}</p>
+          </div>
+        ) : (
+          <p className="text-red-500 text-sm">Word not found.</p>
+        )}
+      </div>
+    )
   }
 
   const manifest = word.manifest
@@ -228,44 +265,55 @@ export default function WordWorkflowPage() {
           Step 1 — Illustration Description
         </h3>
         <p className="text-xs text-gray-400 mb-3">
-          Generate an AI description or write your own, then save it.
+          {descLoading && !manifest
+            ? 'Generating description with AI…'
+            : 'Generate an AI description or write your own, then save it.'}
         </p>
 
-        <textarea
-          value={description}
-          onChange={e => setDescription(e.target.value)}
-          disabled={isApproved || descLoading}
-          rows={3}
-          placeholder="Description will appear here after generation…"
-          className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-gray-50 disabled:text-gray-500 mb-3 resize-none"
-        />
-
-        {!isApproved && (
-          <div className="flex gap-2 flex-wrap">
-            <button
-              onClick={handleGenerateDescription}
-              disabled={descLoading || imageLoading}
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-lg disabled:opacity-50 flex items-center gap-2"
-            >
-              {descLoading ? (
-                <>
-                  <Spinner /> Generating…
-                </>
-              ) : (
-                'Generate with AI'
-              )}
-            </button>
-
-            {descriptionChanged && description.trim() && (
-              <button
-                onClick={handleSaveDescription}
-                disabled={descLoading || imageLoading}
-                className="px-4 py-2 bg-gray-700 hover:bg-gray-800 text-white text-sm font-medium rounded-lg disabled:opacity-50"
-              >
-                Save Description
-              </button>
-            )}
+        {descLoading && !manifest ? (
+          <div className="flex items-center gap-2 text-indigo-600 text-sm py-2">
+            <Spinner />
+            <span>Generating illustration description…</span>
           </div>
+        ) : (
+          <>
+            <textarea
+              value={description}
+              onChange={e => setDescription(e.target.value)}
+              disabled={isApproved || descLoading}
+              rows={3}
+              placeholder="Description will appear here after generation…"
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-gray-50 disabled:text-gray-500 mb-3 resize-none"
+            />
+
+            {!isApproved && (
+              <div className="flex gap-2 flex-wrap">
+                <button
+                  onClick={handleGenerateDescription}
+                  disabled={descLoading || imageLoading}
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-lg disabled:opacity-50 flex items-center gap-2"
+                >
+                  {descLoading ? (
+                    <>
+                      <Spinner /> Generating…
+                    </>
+                  ) : (
+                    'Regenerate with AI'
+                  )}
+                </button>
+
+                {descriptionChanged && description.trim() && (
+                  <button
+                    onClick={handleSaveDescription}
+                    disabled={descLoading || imageLoading}
+                    className="px-4 py-2 bg-gray-700 hover:bg-gray-800 text-white text-sm font-medium rounded-lg disabled:opacity-50"
+                  >
+                    Save Description
+                  </button>
+                )}
+              </div>
+            )}
+          </>
         )}
       </div>
 

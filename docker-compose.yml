@@ -10,13 +10,10 @@ services:
       dockerfile: Dockerfile
     volumes:
       - ./app:/app/app
-      - ./alembic:/app/alembic
-      - dev_db:/app/data
     ports:
       - "8000:8000"
     env_file: .env
     environment:
-      DATABASE_URL: sqlite:////app/data/quran_images.db
       AWS_PROFILE: ""
 
   frontend:
@@ -40,13 +37,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.prod
-    volumes:
-      - prod_db:/app/data
     ports:
       - "8000:8000"
     env_file: .env
-    environment:
-      DATABASE_URL: sqlite:////app/data/quran_images.db
     restart: unless-stopped
 
   nginx:
@@ -60,6 +53,3 @@ services:
       - app
     restart: unless-stopped
 
-volumes:
-  dev_db:
-  prod_db:
