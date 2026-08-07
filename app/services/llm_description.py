@@ -1,7 +1,6 @@
-from app.aws import make_session
+import requests
 from app.config import settings
-
-_SYSTEM_PROMPT = (
+_SYSTEM_PROMPT_OPENAI = (
     "You are an expert educational illustrator for Quran vocabulary.\n\n"
     "Your task is to convert ONE vocabulary concept into ONE visual scene.\n\n"
     "Rules:\n"
@@ -16,27 +15,35 @@ _SYSTEM_PROMPT = (
     "- No quotes.\n"
     "- Make the illustration culturally respectful.\n"
     "- Prefer actions over labels.\n\n"
-    "Word: {word}"
+    "Arabic word: {arabic_word}\n"
+    "English meaning: {word}"
 )
 
 
-def generate_description(english_meaning: str) -> str:
-    """Call Amazon Nova Pro via bedrock-runtime converse to get an illustration description."""
-    session = make_session()
-    client = session.client("bedrock-runtime", region_name=settings.AWS_REGION)
-
-    response = client.converse(
-        modelId=settings.NOVA_PRO_MODEL_ID,
-        messages=[
-            {
-                "role": "user",
-                "content": [{"text": _SYSTEM_PROMPT.format(word=english_meaning)}],
-            }
-        ],
-        inferenceConfig={
-            "temperature": 0.2,
-            "maxTokens": 100,
+def generate_description_openai(arabic_word: str, english_meaning: str) -> str:
+    """Call OpenAI (GPT) to get an illustration description."""
+    response = requests.post(
+        "https://api.openai.com/v1/chat/completions",
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {settings.OPENAI_API_KEY}",
         },
+        json={
+            "model": settings.TEXT_MODEL,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": _SYSTEM_PROMPT_OPENAI.format(
+                        arabic_word=arabic_word, word=english_meaning
+                    ),
+                }
+            ],
+            "temperature": 0.2,
+            "max_tokens": 100,
+        },
+        timeout=30,
     )
+    response.raise_for_status()
+    result = response.json()
 
-    return response["output"]["message"]["content"][0]["text"].strip()
+    return result["choices"][0]["message"]["content"].strip()

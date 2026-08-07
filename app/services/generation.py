@@ -2,6 +2,7 @@ import json
 import random
 from app.aws import make_session
 from app.config import settings
+import requests
 
 _SINGLE_PROMPT_PREFIX = (
     "Flat vector educational illustration. Rounded simple geometric shapes. "
@@ -55,6 +56,31 @@ def generate_single_image(description: str) -> tuple[str, str]:
         raise RuntimeError(f"Nova Canvas error: {result['error']}")
 
     return result["images"][0], full_prompt
+
+
+def generate_single_image_openai(description: str) -> tuple[str, str]:
+    """Call OpenAI GPT-Image for a single 512×512 illustration. Returns (base64_image, full_prompt)."""
+    full_prompt = build_single_image_prompt(description)
+
+    response = requests.post(
+        "https://api.openai.com/v1/images/generations",
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {settings.OPENAI_API_KEY}",
+        },
+        json={
+            "model": settings.IMAGE_MODEL,
+            "prompt": full_prompt,
+            "size": "1024x1024",
+            "quality": "medium",
+        },
+        timeout=60,
+    )
+    response.raise_for_status()
+    result = response.json()
+
+    return result["data"][0]["b64_json"], full_prompt
+
 
 _PROMPT_TEMPLATE = """\
 Create one single square image containing four equal-sized square illustrations (each 256x256 pixels) arranged in a 2x2 grid. This image will be used in a mobile application that teaches Quran vocabulary to children, adult learners, and new converts.

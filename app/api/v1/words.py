@@ -143,7 +143,9 @@ async def generate_description(word_id: int):
         raise HTTPException(status_code=409, detail="Word is already approved")
 
     try:
-        description = await asyncio.to_thread(llm_service.generate_description, w["en"])
+        description = await asyncio.to_thread(
+            llm_service.generate_description_openai, w["text"], w["en"]
+        )
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"LLM generation failed: {e}")
 
@@ -192,7 +194,7 @@ async def generate_image(word_id: int):
 
     try:
         image_b64, full_prompt = await asyncio.to_thread(
-            gen_service.generate_single_image, manifest["illustration_description"]
+            gen_service.generate_single_image_openai, manifest["illustration_description"]
         )
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Image generation failed: {e}")
@@ -263,7 +265,7 @@ async def regenerate_image(word_id: int):
 
     try:
         image_b64, full_prompt = await asyncio.to_thread(
-            gen_service.generate_single_image, manifest["illustration_description"]
+            gen_service.generate_single_image_openai, manifest["illustration_description"]
         )
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Image generation failed: {e}")

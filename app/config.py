@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     S3_BUCKET: str = "quralingo-images"
     S3_PREFIX: str = "words"
 
+    # OpenAI (GPT-Image pipeline)
+    OPENAI_API_KEY: str = ""
+    TEXT_MODEL: str = "gpt-5.4-mini"
+    IMAGE_MODEL: str = "gpt-image-1"
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
