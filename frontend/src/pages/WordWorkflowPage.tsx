@@ -2,6 +2,13 @@ import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import api from '../api/client'
 
+interface ImageVersion {
+  version: number
+  s3_key: string
+  correction_prompt: string | null
+  created_at: string
+}
+
 interface WordManifest {
   word_id: number
   arabic_text: string
@@ -11,6 +18,7 @@ interface WordManifest {
   status: string
   review_notes: string | null
   image_s3_key: string | null
+  image_versions: ImageVersion[]
   created_at: string
   updated_at: string
 }
@@ -60,6 +68,8 @@ export default function WordWorkflowPage() {
   const [showPrompt, setShowPrompt] = useState(false)
   const [rejectNotes, setRejectNotes] = useState('')
   const [showRejectForm, setShowRejectForm] = useState(false)
+  const [correctionPrompt, setCorrectionPrompt] = useState('')
+  const [correctLoading, setCorrectLoading] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -164,6 +174,25 @@ export default function WordWorkflowPage() {
       setError(msg ?? 'Failed to regenerate image')
     } finally {
       setImageLoading(false)
+    }
+  }
+
+  const handleCorrectImage = async () => {
+    if (!correctionPrompt.trim()) return
+    setCorrectLoading(true)
+    setError('')
+    try {
+      const res = await api.post(`/words/${wordId}/correct-image`, {
+        correction_prompt: correctionPrompt.trim(),
+      })
+      setWord(prev => (prev ? { ...prev, manifest: res.data } : null))
+      setImageVersion(v => v + 1)
+      setCorrectionPrompt('')
+    } catch (e: unknown) {
+      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
+      setError(msg ?? 'Failed to apply correction')
+    } finally {
+      setCorrectLoading(false)
     }
   }
 
@@ -375,6 +404,57 @@ export default function WordWorkflowPage() {
                 <div className="bg-gray-50 rounded-lg p-3">
                   <p className="text-xs font-medium text-gray-400">Review Notes</p>
                   <p className="text-sm text-gray-700 mt-0.5">{manifest.review_notes}</p>
+                </div>
+              )}
+
+              {/* Targeted correction */}
+              {(status === 'draft' || status === 'rejected') && (
+                <div className="border border-gray-200 rounded-lg p-4 bg-gray-50">
+                  <p className="text-xs font-medium text-gray-500 mb-2">
+                    Describe only what needs to change
+                  </p>
+                  <textarea
+                    value={correctionPrompt}
+                    onChange={e => setCorrectionPrompt(e.target.value)}
+                    disabled={correctLoading}
+                    rows={2}
+                    placeholder="e.g. Make the hat blue instead of purple…"
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-gray-100 mb-2 resize-none"
+                  />
+                  <button
+                    onClick={handleCorrectImage}
+                    disabled={correctLoading || !correctionPrompt.trim()}
+                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-lg disabled:opacity-50 flex items-center gap-2"
+                  >
+                    {correctLoading ? <><Spinner /> Applying correction…</> : 'Apply Correction'}
+                  </button>
+                </div>
+              )}
+
+              {/* Version history — latest first */}
+              {manifest?.image_versions && manifest.image_versions.length > 1 && (
+                <div>
+                  <p className="text-xs font-medium text-gray-400 mb-2">
+                    Version history ({manifest.image_versions.length})
+                  </p>
+                  <div className="flex gap-3 overflow-x-auto pb-2">
+                    {[...manifest.image_versions].reverse().map(v => (
+                      <div key={v.version} className="flex-shrink-0 text-center">
+                        <img
+                          src={`/api/v1/words/${wordId}/image?version=${v.version}`}
+                          alt={`Version ${v.version}`}
+                          className="rounded border border-gray-200"
+                          style={{ width: '96px', height: '96px', imageRendering: 'pixelated' }}
+                        />
+                        <p className="text-xs text-gray-400 mt-1">v{v.version}</p>
+                        {v.correction_prompt && (
+                          <p className="text-xs text-gray-500 max-w-[96px] truncate" title={v.correction_prompt}>
+                            {v.correction_prompt}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 

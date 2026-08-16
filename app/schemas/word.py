@@ -18,6 +18,13 @@ class WordListResponse(BaseModel):
     pages: int
 
 
+class ImageVersion(BaseModel):
+    version: int
+    s3_key: str
+    correction_prompt: Optional[str] = None
+    created_at: str
+
+
 class WordManifest(BaseModel):
     word_id: int
     arabic_text: str
@@ -27,6 +34,7 @@ class WordManifest(BaseModel):
     status: str
     review_notes: Optional[str] = None
     image_s3_key: Optional[str] = None
+    image_versions: list[ImageVersion] = []
     created_at: str
     updated_at: str
 
@@ -41,6 +49,10 @@ class WordDetail(BaseModel):
 
 class DescriptionRequest(BaseModel):
     description: str
+
+
+class ImageCorrectionRequest(BaseModel):
+    correction_prompt: str
 
 
 class WordReviewRequest(BaseModel):

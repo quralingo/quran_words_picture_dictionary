@@ -307,3 +307,74 @@ def list_manifests(status: str | None = None) -> list[dict]:
 
     manifests.sort(key=lambda m: m.get("created_at", ""), reverse=True)
     return manifests
+
+    
+# ── Multi-version image support (correction workflow) ─────────────────────────
+
+
+def _word_image_version_key(word_id: int, version: int) -> str:
+    return f"{_prefix()}/{word_id}/v{version}.png"
+
+
+def upload_word_image_version(
+    word_id: int,
+    image_b64: str,
+    full_prompt: str | None = None,
+    correction_prompt: str | None = None,
+) -> dict:
+    """Upload a new image version (initial generation or correction) and append it to the manifest."""
+    s3 = _s3()
+    manifest = _read_word_manifest(s3, word_id)
+    now = datetime.now(timezone.utc).isoformat()
+
+    existing_versions = manifest.get("image_versions", [])
+    next_version = len(existing_versions) + 1
+
+    image_key = _word_image_version_key(word_id, next_version)
+    s3.put_object(
+        Bucket=settings.S3_BUCKET,
+        Key=image_key,
+        Body=base64.b64decode(image_b64),
+        ContentType="image/png",
+    )
+
+    version_entry = {
+        "version": next_version,
+        "s3_key": image_key,
+        "correction_prompt": correction_prompt,
+        "created_at": now,
+    }
+    existing_versions.append(version_entry)
+
+    manifest["image_versions"] = existing_versions
+    manifest["image_s3_key"] = image_key  # kept for backward compatibility
+    if full_prompt is not None:
+        manifest["full_prompt"] = full_prompt
+    manifest["status"] = "draft"
+    manifest["updated_at"] = now
+    _write_word_manifest(s3, manifest)
+    return manifest
+
+
+def get_word_image_bytes_version(word_id: int, version: int | None = None) -> bytes | None:
+    """Fetch a specific image version's bytes, or the latest version if version is None."""
+    s3 = _s3()
+    manifest = get_word_manifest(word_id)
+    if not manifest or not manifest.get("image_versions"):
+        return None
+
+    versions = manifest["image_versions"]
+    if version is None:
+        target = versions[-1]
+    else:
+        target = next((v for v in versions if v["version"] == version), None)
+        if target is None:
+            return None
+
+    try:
+        obj = s3.get_object(Bucket=settings.S3_BUCKET, Key=target["s3_key"])
+        return obj["Body"].read()
+    except ClientError as e:
+        if e.response["Error"]["Code"] in ("404", "NoSuchKey"):
+            return None
+        raise

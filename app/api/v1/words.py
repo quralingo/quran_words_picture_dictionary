@@ -7,6 +7,7 @@ from fastapi.responses import Response
 from app.auth import require_api_key
 from app.schemas.word import (
     DescriptionRequest,
+    ImageCorrectionRequest,
     WordDetail,
     WordItem,
     WordListResponse,
@@ -210,8 +211,10 @@ async def generate_image(word_id: int):
 
 
 @router.get("/{word_id}/image")
-async def get_word_image(word_id: int):
-    img_bytes = await asyncio.to_thread(s3_upload.get_word_image_bytes, word_id)
+async def get_word_image(word_id: int, version: Optional[int] = Query(default=None)):
+    img_bytes = await asyncio.to_thread(
+        s3_upload.get_word_image_bytes_version, word_id, version
+    )
     if img_bytes is None:
         raise HTTPException(status_code=404, detail="Image not found")
     return Response(content=img_bytes, media_type="image/png")
@@ -273,6 +276,44 @@ async def regenerate_image(word_id: int):
     try:
         updated = await asyncio.to_thread(
             s3_upload.upload_word_image_draft, word_id, image_b64, full_prompt
+        )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"S3 upload failed: {e}")
+
+    return _to_manifest_schema(updated)
+
+
+@router.post("/{word_id}/correct-image", response_model=WordManifest)
+async def correct_image(word_id: int, body: ImageCorrectionRequest):
+    manifest = await asyncio.to_thread(s3_upload.get_word_manifest, word_id)
+    if not manifest:
+        raise HTTPException(status_code=404, detail="Word not found")
+    if not manifest.get("image_versions"):
+        raise HTTPException(status_code=422, detail="No image found — generate an image first")
+    if manifest["status"] == "approved":
+        raise HTTPException(status_code=409, detail="Cannot correct an approved image")
+
+    try:
+        reference_image_bytes = await asyncio.to_thread(
+            s3_upload.get_word_image_bytes_version, word_id, None
+        )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"S3 read failed: {e}")
+
+    if reference_image_bytes is None:
+        raise HTTPException(status_code=404, detail="Reference image not found")
+
+    try:
+        image_b64, full_prompt = await asyncio.to_thread(
+            gen_service.edit_image_openai, reference_image_bytes, body.correction_prompt
+        )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Image edit failed: {e}")
+
+    try:
+        updated = await asyncio.to_thread(
+            s3_upload.upload_word_image_version,
+            word_id, image_b64, full_prompt, body.correction_prompt,
         )
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"S3 upload failed: {e}")

@@ -175,3 +175,41 @@ def generate_image(entries: list[dict]) -> tuple[str, str]:
         raise RuntimeError(f"Nova Canvas error: {result['error']}")
 
     return result["images"][0], full_prompt
+
+    
+_EDIT_SYSTEM_INSTRUCTION = (
+    "You are editing an existing illustration. "
+    "Apply ONLY the change described below. "
+    "Do not alter the composition, characters, colors, background, or any other "
+    "element that is not explicitly mentioned. "
+    "Keep the same flat vector illustration style, the same background color #DEE3E1, "
+    "no outlines, no gradients, no text.\n\n"
+    "Requested change: {correction}"
+)
+
+
+def edit_image_openai(image_bytes: bytes, correction_prompt: str) -> tuple[str, str]:
+    """Call OpenAI GPT-Image edit endpoint to apply a targeted correction to an
+    existing image, preserving everything else. Returns (base64_image, full_prompt).
+    """
+    full_prompt = _EDIT_SYSTEM_INSTRUCTION.format(correction=correction_prompt)
+
+    response = requests.post(
+        "https://api.openai.com/v1/images/edits",
+        headers={
+            "Authorization": f"Bearer {settings.OPENAI_API_KEY}",
+        },
+        data={
+            "model": settings.IMAGE_MODEL,
+            "prompt": full_prompt,
+            "size": "1024x1024",
+        },
+        files={
+            "image[]": ("reference.png", image_bytes, "image/png"),
+        },
+        timeout=60,
+    )
+    response.raise_for_status()
+    result = response.json()
+
+    return result["data"][0]["b64_json"], full_prompt
